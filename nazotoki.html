@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>なないろなぞときパズル</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+    <!-- React and ReactDOM CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel for JSX transformation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Tone.js CDN for sound effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        /* CSSアニメーションを定義 */
+        @keyframes rainbow-border-animation {
+            0% { border-color: #ff0000; }
+            14% { border-color: #ff7f00; }
+            28% { border-color: #ffff00; }
+            42% { border-color: #00ff00; }
+            57% { border-color: #0000ff; }
+            71% { border-color: #4b0082; }
+            85% { border-color: #9400d3; }
+            100% { border-color: #ff0000; }
+        }
+
+        .animate-rainbow-border {
+            animation: rainbow-border-animation 2s linear infinite;
+        }
+
+        @keyframes rainbow-background-animation {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        .animate-rainbow-background {
+            background: linear-gradient(120deg, #ff0000, #ff7f00, #ffff00, #00ff00, #0000ff, #4b0082, #9400d3);
+            background-size: 200% 200%;
+            animation: rainbow-background-animation 3s ease-in-out infinite;
+        }
+
+        .static-rainbow-background {
+            background: linear-gradient(120deg, #ff0000, #ff7f00, #ffff00, #00ff00, #0000ff, #4b0082, #9400d3);
+            background-size: 200% 200%;
+        }
+
+        .full-screen-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 9999; /* 他の要素より上に表示 */
+            pointer-events: none; /* クリックイベントを透過させる */
+            opacity: 0.8; /* 少し透明にして下のパズルが見えるように */
+            display: flex; /* Flexboxを使って中央揃え */
+            justify-content: center; /* 水平方向の中央揃え */
+            align-items: center; /* 垂直方向の中央揃え */
+        }
+
+        .overlay-text {
+            color: white; /* 文字色を白に */
+            font-size: 5rem; /* フォントサイズを小さく */
+            font-weight: 900; /* さらに太字に */
+            text-shadow: 4px 4px 8px rgba(0, 0, 0, 0.7); /* 影をつけて見やすく */
+            pointer-events: none; /* テキストもクリックイベントを透過 */
+            animation: fadeInScale 1s ease-out forwards; /* フェードインと拡大のアニメーション */
+        }
+
+        @keyframes fadeInScale {
+            from {
+                opacity: 0;
+                transform: scale(0.8);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        /* Interフォントをbody全体に適用 */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* 選択された文字の視覚的なフィードバック */
+        .selected-char {
+            border: 4px solid #fcd34d; /* 選択された文字の枠を黄色に */
+            box-shadow: 0 0 15px #fcd34d;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // React Hooksを直接インポート
+        const { useState, useEffect } = React;
+
+        // メインのAppコンポーネント
+        const App = () => {
+            // 10文字の単語リスト (日本語)
+            const words = [
+                "なないろちいむわあく", // 七色チームワーク
+                
+            ];
+               
+            // 現在の単語（正しい回答）
+            const [currentWord, setCurrentWord] = useState('');
+            // スクランブルされた文字が置かれるプール
+            const [scrambledLetters, setScrambledLetters] = useState([]);
+            // ユーザーが回答を組み立てるための文字プール (固定枠として機能)
+            const [answerLetters, setAnswerLetters] = useState([]);
+            // ユーザーへのメッセージ
+            const [message, setMessage] = useState('');
+            // 正解時に虹色効果とイラストを表示するかどうか
+            const [showCorrectEffect, setShowCorrectEffect] = useState(false);
+            // 残りのヒント回数
+            const [hintCount, setHintCount] = useState(3);
+            // ヒントとして埋められた枠のインデックスを記録するSet
+            const [hintIndicesGiven, setHintIndicesGiven] = useState(new Set());
+
+            // Tone.js Synth の状態を管理
+            const [synth, setSynth] = useState(null);
+
+            // タップ操作で選択された文字の情報を保持
+            const [selectedCharInfo, setSelectedCharInfo] = useState(null); // { charObj, index, poolType }
+
+            // コンポーネントがマウントされたときに新しいパズルを生成し、Synthを初期化
+            useEffect(() => {
+                // Tone.jsの初期化
+                const newSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: {
+                        type: "triangle" // 明るい音色にする
+                    }
+                }).toDestination();
+                setSynth(newSynth);
+                generateNewPuzzle();
+            }, []);
+
+            /**
+             * 新しいパズルを生成する関数
+             */
+            function generateNewPuzzle() {
+                // 単語リストからランダムに単語を選択
+                const randomIndex = Math.floor(Math.random() * words.length);
+                const selectedWord = words[randomIndex];
+                setCurrentWord(selectedWord);
+
+                // 回答スペースを単語の長さに合わせてnullで初期化 (固定枠)
+                const initialAnswer = Array(selectedWord.length).fill(null);
+                setAnswerLetters(initialAnswer);
+
+                // 全ての文字オブジェクトを生成し、シャッフルしてスクランブルされた文字プールに配置
+                const allCharsForScramble = selectedWord.split('').map((char, index) => ({ id: index, char: char }));
+                for (let i = allCharsForScramble.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [allCharsForScramble[i], allCharsForScramble[j]] = [allCharsForScramble[j], allCharsForScramble[i]];
+                }
+                setScrambledLetters(allCharsForScramble);
+
+                setMessage('');
+                setShowCorrectEffect(false); // エフェクトをリセット
+                setHintCount(3); // ヒント回数をリセット
+                setHintIndicesGiven(new Set()); // ヒントインデックスをリセット
+                setSelectedCharInfo(null); // 選択状態をリセット
+            }
+
+            /**
+             * 文字の移動またはスワップを実行する共通ロジック
+             * @param {Object} draggedLetter - 移動する文字オブジェクト
+             * @param {number} sourceIndex - 元のプールのインデックス
+             * @param {string} sourcePoolType - 元のプールのタイプ ('scrambled' or 'answer')
+             * @param {number} targetIndex - 移動先のプールのインデックス
+             * @param {string} targetPoolType - 移動先のプールのタイプ ('scrambled' or 'answer')
+             */
+            function moveOrSwapCharacter(draggedLetter, sourceIndex, sourcePoolType, targetIndex, targetPoolType) {
+                let newScrambled = [...scrambledLetters];
+                let newAnswer = [...answerLetters];
+
+                // ドラッグ元のプールから文字を削除
+                if (sourcePoolType === 'scrambled') {
+                    newScrambled.splice(sourceIndex, 1);
+                } else if (sourcePoolType === 'answer') {
+                    // ヒントで埋められた文字は動かせないようにする
+                    if (hintIndicesGiven.has(sourceIndex)) {
+                        setMessage('ヒントの文字は動かせません！');
+                        return;
+                    }
+                    newAnswer[sourceIndex] = null; // 元のanswer枠を空にする
+                }
+
+                // ドラッグ先のプールに文字を追加/移動
+                if (targetPoolType === 'answer') {
+                    // ドロップ先の枠がヒントで埋められている場合は、上書きを禁止する
+                    if (hintIndicesGiven.has(targetIndex)) {
+                        setMessage('ここはヒントでうめられています！');
+                        // 元の場所に戻す処理
+                        if (sourcePoolType === 'scrambled') {
+                            newScrambled.splice(sourceIndex, 0, draggedLetter); // scrambledに戻す
+                        } else if (sourcePoolType === 'answer') {
+                            newAnswer[sourceIndex] = draggedLetter; // answerの元の場所に戻す
+                        }
+                        setScrambledLetters(newScrambled);
+                        setAnswerLetters(newAnswer);
+                        return;
+                    }
+
+                    const replacedLetter = newAnswer[targetIndex]; // ドロップ先の枠の現在の文字を取得
+                    newAnswer[targetIndex] = draggedLetter; // ドラッグされた文字をドロップ先の枠に配置
+
+                    if (replacedLetter) {
+                        // もしドロップ先にすでに文字があった場合
+                        if (sourcePoolType === 'answer') { // answerプール内での移動なら、置き換えられた文字を元の位置に戻す (スワップ)
+                            newAnswer[sourceIndex] = replacedLetter;
+                        } else { // scrambledプールからの移動なら、置き換えられた文字をscrambledプールに戻す
+                            newScrambled.push(replacedLetter);
+                        }
+                    }
+                } else if (targetPoolType === 'scrambled') { // scrambledプール内で並べ替え、またはanswerプールから戻す
+                    newScrambled.splice(targetIndex, 0, draggedLetter);
+                }
+
+                setScrambledLetters(newScrambled);
+                setAnswerLetters(newAnswer);
+                setMessage(''); // メッセージをクリア
+            }
+
+            /**
+             * HTML5 Drag & Dropのドロップイベントハンドラ
+             */
+            function handleDragDrop(e, targetPoolType, targetIndex) {
+                e.preventDefault();
+                const data = JSON.parse(e.dataTransfer.getData('text/plain'));
+                const { letter: draggedLetter, index: sourceIndex, poolType: sourcePoolType } = data;
+                moveOrSwapCharacter(draggedLetter, sourceIndex, sourcePoolType, targetIndex, targetPoolType);
+            }
+
+            /**
+             * ドラッグされているアイテムが要素の上に移動したときのハンドラ
+             * @param {Event} e - イベントオブジェクト
+             */
+            function handleDragOver(e) {
+                e.preventDefault(); // ドロップを許可するためにデフォルトの動作をキャンセル
+                e.dataTransfer.dropEffect = 'move'; // ドロップカーソルを「移動」に設定
+            }
+
+            /**
+             * ドラッグが開始されたときのハンドラ
+             * @param {Event} e - イベントオブジェクト
+             * @param {Object} letter - ドラッグされている文字オブジェクト
+             * @param {number} index - ドラッグされている文字のインデックス
+             * @param {string} poolType - 'scrambled' または 'answer' (文字の元の場所)
+             */
+            function handleDragStart(e, letter, index, poolType) {
+                e.dataTransfer.setData('text/plain', JSON.stringify({ letter, index, poolType }));
+                e.dataTransfer.effectAllowed = 'move'; // ドラッグ操作のタイプを「移動」に設定
+            }
+
+            /**
+             * 文字または空の枠がタップされたときのハンドラ (タッチパネル対応)
+             * @param {Object|null} charObj - タップされた文字オブジェクト (空の枠ならnull)
+             * @param {number} index - タップされた場所のインデックス
+             * @param {string} poolType - タップされたプールのタイプ ('scrambled' or 'answer')
+             */
+            function handleCharClick(charObj, index, poolType) {
+                // まだ文字が選択されていない場合
+                if (!selectedCharInfo) {
+                    // 空の枠をタップした場合は選択できない
+                    if (!charObj) {
+                        setMessage('うごかしたい文字をまず選択してください。');
+                        return;
+                    }
+                    // 文字を選択状態にする
+                    setSelectedCharInfo({ charObj, index, poolType });
+                    setMessage('文字をえらびました。うごかしたいばしょを　タップしてください。');
+                } 
+                // すでに文字が選択されている場合 (2回目のタップ)
+                else {
+                    // 選択した文字と同じ場所をタップした場合、選択解除
+                    if (selectedCharInfo.charObj.id === charObj?.id && selectedCharInfo.poolType === poolType) {
+                        setSelectedCharInfo(null);
+                        setMessage('');
+                        return;
+                    }
+
+                    // ヒント文字を動かそうとした場合
+                    if (poolType === 'answer' && hintIndicesGiven.has(index) && selectedCharInfo.poolType !== 'answer') {
+                         setMessage('ここはヒントで　うめられています！');
+                         setSelectedCharInfo(null); // 無効な操作なので選択解除
+                         return;
+                    }
+                     if (selectedCharInfo.poolType === 'answer' && hintIndicesGiven.has(selectedCharInfo.index)) {
+                         setMessage('ヒントの文字はうごかせません！');
+                         setSelectedCharInfo(null); // 無効な操作なので選択解除
+                         return;
+                    }
+
+
+                    // 文字を移動またはスワップする
+                    moveOrSwapCharacter(
+                        selectedCharInfo.charObj, // 選択されていた文字
+                        selectedCharInfo.index,   // 選択されていた文字の元のインデックス
+                        selectedCharInfo.poolType, // 選択されていた文字の元のプール
+                        index,                    // タップされた場所のインデックス
+                        poolType                  // タップされた場所のプール
+                    );
+                    setSelectedCharInfo(null); // 移動/スワップ後、選択解除
+                }
+            }
+
+
+            /**
+             * ヒントボタンが押されたときのハンドラ
+             */
+            function handleHint() {
+                if (hintCount <= 0) {
+                    setMessage('ヒントはもうありません！');
+                    return;
+                }
+                if (answerLetters.every(slot => slot !== null)) {
+                    setMessage('すべてのわくが　うまっています！');
+                    return;
+                }
+
+                let newAnswer = [...answerLetters];
+                let newScrambled = [...scrambledLetters];
+                let availableHintIndices = [];
+
+                // ヒントとして利用可能な、まだ空でヒントになっていない枠を見つける
+                for (let i = 0; i < currentWord.length; i++) {
+                    if (newAnswer[i] === null && !hintIndicesGiven.has(i)) {
+                        availableHintIndices.push(i);
+                    }
+                }
+
+                if (availableHintIndices.length === 0) {
+                    setMessage('もうヒントはありません！');
+                    return;
+                }
+
+                // 利用可能なヒント枠の中からランダムに一つ選ぶ
+                const hintIndex = availableHintIndices[Math.floor(Math.random() * availableHintIndices.length)];
+
+                // 正しい文字オブジェクト（IDと文字を含む）を取得
+                const correctCharObj = { id: hintIndex, char: currentWord[hintIndex] };
+
+                // スクランブルされた文字プールから、この正しい文字オブジェクトを見つけて削除
+                const scrambledCharIndex = newScrambled.findIndex(item => item && item.id === correctCharObj.id);
+                if (scrambledCharIndex !== -1) {
+                    newScrambled.splice(scrambledCharIndex, 1);
+                    newAnswer[hintIndex] = correctCharObj; // 回答スペースの正しい位置に配置
+                    setHintIndicesGiven(prev => new Set(prev).add(hintIndex)); // ヒントとして記録
+                    setHintCount(prev => prev - 1); // ヒント回数を減らす
+                    setScrambledLetters(newScrambled);
+                    setAnswerLetters(newAnswer);
+                    setMessage('ヒントが出ました！');
+                } else {
+                    // このケースは通常発生しないはずだが、念のため
+                    setMessage('ヒントの文字が見つかりませんでした。');
+                }
+            }
+
+            /**
+             * ユーザーの回答を確認する関数
+             */
+            function checkGuess() {
+                // answerLettersが全て埋まっているか確認
+                if (answerLetters.includes(null)) {
+                    setMessage('すべての□をうめてください！');
+                    setShowCorrectEffect(false); // 不正解の場合はエフェクトをオフ
+                    return;
+                }
+                const currentGuess = answerLetters.map(item => item.char).join(''); // 回答プール内の文字を結合
+                if (currentGuess === currentWord) {
+                    setMessage('なないろたっせい！！'); // 正解の場合のメッセージ
+                    setShowCorrectEffect(true); // 正解時にエフェクトをオン
+                    
+                    // 正解の音を鳴らすファンファーレ (レベルアップのような曲)
+                    if (synth) {
+                        Tone.start(); // AudioContextを再開
+                        const now = Tone.now();
+                        // 豪華なファンファーレ (ドラクエやファイナルファンタジー風)
+                        synth.triggerAttackRelease(["C4", "E4", "G4"], "8n", now); // C Major
+                        synth.triggerAttackRelease(["F4", "A4", "C5"], "8n", now + 0.2); // F Major
+                        synth.triggerAttackRelease(["G4", "B4", "D5"], "8n", now + 0.4); // G Major
+                        synth.triggerAttackRelease("C5", "16n", now + 0.6); // Quick ascending notes
+                        synth.triggerAttackRelease("D5", "16n", now + 0.7);
+                        synth.triggerAttackRelease("E5", "16n", now + 0.8);
+                        synth.triggerAttackRelease("F5", "16n", now + 0.9);
+                        synth.triggerAttackRelease(["C5", "E5", "G5", "C6"], "1n", now + 1.0); // Final triumphant C Major chord (long sustain)
+                    }
+
+                    // しばらく表示した後、エフェクトをオフにする (この行を削除またはコメントアウト)
+                    // setTimeout(() => {
+                    //     setShowCorrectEffect(false);
+                    // }, 6000); // 6秒後にエフェクトをオフ
+                } else {
+                    setMessage('ざんねん！もういちど！'); // 不正解の場合のメッセージ
+                    setShowCorrectEffect(false); // 不正解の場合はエフェクトをオフ
+                }
+            }
+
+            return (
+                // 背景を虹色に設定
+                <div className="min-h-screen static-rainbow-background flex items-center justify-center p-4 font-inter">
+                    {/* 正解時に表示される全画面虹色オーバーレイ（この場合は背景自体が虹色なので、これは非表示） */}
+                    {showCorrectEffect && (
+                        <div className="full-screen-overlay animate-rainbow-background">
+                            <h2 className="overlay-text">なないろ　たっせい！</h2>
+                        </div>
+                    )}
+
+                    <div className="bg-white p-8 rounded-2xl shadow-xl max-w-3xl w-full text-center relative z-10">
+                        <h1 className="text-3xl font-extrabold text-gray-800 mb-6">
+                            ゴールまであとひといき！<br />
+                            キーワードをならべかえてみよう！
+                        </h1>
+
+                        <p className="text-xl text-gray-700 mb-4">
+                            ヒント: みんなで　もくひょうを　たっせいするのに　ひつようなこと
+                        </p>
+                        <div
+                            onDragOver={handleDragOver}
+                            // スクランブルされた文字プールへのドロップは、既存の文字の上か、コンテナの末尾に行われる
+                            onDrop={(e) => handleDragDrop(e, 'scrambled', scrambledLetters.length)}
+                            className="flex flex-wrap justify-center items-center gap-3 p-4 bg-indigo-50 rounded-lg shadow-inner mb-6 min-h-[80px] border-2 border-indigo-300"
+                        >
+                            {scrambledLetters.map((item, index) => (
+                                <div
+                                    key={item.id} // 各文字に一意のキーを使用
+                                    draggable="true" // ドラッグ可能にする
+                                    onDragStart={(e) => handleDragStart(e, item, index, 'scrambled')} // ドラッグ開始時のハンドラ
+                                    onDragOver={handleDragOver} // ドラッグオーバー時のハンドラ
+                                    onDrop={(e) => handleDragDrop(e, 'scrambled', index)} // 文字の上へのドロップ時のハンドラ
+                                    onClick={() => handleCharClick(item, index, 'scrambled')} // タップハンドラを追加
+                                    className={`bg-indigo-700 text-white text-4xl font-bold rounded-lg w-12 h-12 flex items-center justify-center cursor-grab active:cursor-grabbing shadow-md
+                                               hover:scale-105 transition-transform duration-150 ease-in-out
+                                               select-none touch-action-none ${selectedCharInfo?.charObj.id === item.id && selectedCharInfo?.poolType === 'scrambled' ? 'selected-char' : ''}`}
+                                    style={{ userSelect: 'none' }}
+                                >
+                                    {item.char}
+                                </div>
+                            ))}
+                        </div>
+
+                        <p className="text-xl text-gray-700 mb-4">
+                            あなたのチームのこたえ:
+                        </p>
+                        <div className={`flex flex-wrap justify-center items-center gap-3 p-4 bg-purple-100 rounded-lg shadow-inner mb-10 min-h-[80px] border-2 ${showCorrectEffect ? 'animate-rainbow-border' : 'border-purple-300'}`}>
+                            {/* 単語の長さに合わせて固定数の枠を生成 */}
+                            {Array.from({ length: currentWord.length }).map((_, index) => (
+                                <div
+                                    key={index} // 枠自体のキー
+                                    onDragOver={handleDragOver}
+                                    onDrop={(e) => handleDragDrop(e, 'answer', index)} // この特定の枠にドロップ
+                                    onClick={() => handleCharClick(answerLetters[index], index, 'answer')} // タップハンドラを追加
+                                    className={`bg-purple-200 text-purple-800 text-4xl font-bold rounded-lg w-12 h-12 flex items-center justify-center border-2 border-purple-400
+                                               select-none touch-action-none ${selectedCharInfo?.index === index && selectedCharInfo?.poolType === 'answer' ? 'selected-char' : ''}`}
+                                    style={{ userSelect: 'none' }}
+                                >
+                                    {/* 枠に文字がある場合は表示し、ドラッグ可能にする */}
+                                    {answerLetters[index] ? (
+                                        <div
+                                            key={answerLetters[index].id} // ドラッグ可能な文字自体のキー
+                                            draggable="true"
+                                            onDragStart={(e) => handleDragStart(e, answerLetters[index], index, 'answer')}
+                                            className={`bg-purple-700 text-white text-4xl font-bold rounded-lg w-full h-full flex items-center justify-center cursor-grab active:cursor-grabbing shadow-md
+                                                       hover:scale-105 transition-transform duration-150 ease-in-out ${hintIndicesGiven.has(index) ? 'cursor-not-allowed opacity-70' : ''}`}
+                                            style={{ userSelect: 'none' }}
+                                        >
+                                            {answerLetters[index].char}
+                                        </div>
+                                    ) : (
+                                        // 枠が空の場合はプレースホルダーを表示
+                                        <span className="text-gray-400 text-xl">-</span>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row justify-center gap-4 mb-6">
+                            <button
+                                onClick={checkGuess}
+                                className="bg-red-600 hover:bg-red-700 text-white font-bold py-4 px-8 rounded-lg shadow-md hover:shadow-lg transition duration-300 ease-in-out transform hover:-translate-y-1 w-full sm:w-auto text-xl"
+                            >
+                                こたえを<br/>かくにん
+                            </button>
+                            <button
+                                onClick={handleHint} // ヒントボタンのハンドラ
+                                disabled={hintCount === 0 || answerLetters.every(slot => slot !== null)} // ヒント回数が0または全枠埋まっている場合は無効化
+                                className="bg-green-600 hover:bg-green-700 text-white font-bold py-4 px-8 rounded-lg shadow-md hover:shadow-lg transition duration-300 ease-in-out transform hover:-translate-y-1 w-full sm:w-auto text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                ヒント ({hintCount} / 3)
+                            </button>
+                            <button
+                                onClick={generateNewPuzzle}
+                                className="bg-purple-600 hover:bg-purple-700 text-white font-bold py-4 px-8 rounded-lg shadow-md hover:shadow-lg transition duration-300 ease-in-out transform hover:-translate-y-1 w-full sm:w-auto text-xl"
+                            >
+                                さいしょから<br/>やりなおす
+                            </button>
+                        </div>
+
+                        {message && (
+                            <p className={`text-2xl font-semibold mt-6 ${message.includes('正解') ? 'text-green-600' : 'text-red-600'}`}>
+                                {message}
+                            </p>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // ReactアプリをHTML要素にレンダリング
+        // React 18のcreateRoot APIを使用
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
+```
+
+---
+
+### 主な変更点
+
+* **「なないろたっせい」画面の常時表示**: `checkGuess`関数内の`setTimeout`呼び出しを削除しました。これにより、正解時に表示される「なないろたっせい」のオーバーレイが、ユーザーが「さいしょから　やりなおす」ボタンを押して新しいパズルを始めるまで、画面に表示され続け

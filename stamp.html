@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>西小まつりスタンプラリー</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .stamp-item {
+            aspect-ratio: 1 / 1;
+            transition: all 0.3s ease;
+        }
+        .stamp-item.stamped {
+            transform: scale(1.05);
+            background-color: #fef3c7; /* amber-100 */
+            border-color: #fde047; /* yellow-300 */
+        }
+        .stamp-icon {
+            font-size: 2.5rem;
+            line-height: 1;
+            color: #d1d5db; /* gray-300 */
+            opacity: 0.8;
+            transition: all 0.3s ease;
+        }
+        .stamp-item.stamped .stamp-icon {
+            opacity: 1;
+            transform: scale(1.2) rotate(-15deg);
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(0,0,0,0.6);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            backdrop-filter: blur(5px);
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s, visibility 0.3s;
+        }
+        .modal-backdrop.visible {
+            opacity: 1;
+            visibility: visible;
+        }
+        .modal-content {
+            background-color: white;
+            padding: 1.5rem;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04);
+            max-width: 90%;
+            width: 400px;
+            text-align: center;
+            transform: scale(0.9);
+            transition: transform 0.3s;
+        }
+        .modal-backdrop.visible .modal-content {
+            transform: scale(1);
+        }
+        #qr-reader {
+            width: 100%;
+            border-radius: 0.5rem;
+            overflow: hidden;
+        }
+        #html5-qrcode-button-camera-stop {
+            display: none !important;
+        }
+        .scan-fab {
+            position: fixed;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 500;
+        }
+    </style>
+</head>
+<body class="bg-sky-100 text-gray-800 pb-32">
+
+    <div id="app" class="max-w-3xl mx-auto p-4 min-h-screen">
+        <header class="text-center my-6">
+            <h1 class="text-3xl font-bold text-sky-800">R7西小まつり</h1>
+            <h2 class="text-xl text-sky-600">なないろスタンプラリー</h2>
+        </header>
+
+        <main>
+            <div class="bg-white p-4 sm:p-6 rounded-3xl shadow-lg">
+                <h3 class="text-lg font-bold mb-4 text-center">なないろスタンプカード</h3>
+                <div class="space-y-4">
+                    <div id="stamp-row-top" class="grid grid-cols-4 gap-2 md:gap-4"></div>
+                    <div id="stamp-row-bottom" class="grid grid-cols-3 md:grid-cols-6 gap-2 md:gap-4"></div>
+                </div>
+            </div>
+
+            <div class="mt-6 text-center">
+                <p class="text-lg">集めたスタンプ: <span id="stamp-count" class="font-bold">0</span> / <span id="total-stamps"></span></p>
+            </div>
+        </main>
+    </div>
+
+    <div class="scan-fab">
+        <button onclick="startScanner()" class="bg-sky-600 text-white rounded-full h-16 w-16 flex items-center justify-center shadow-lg transform hover:scale-110 transition-transform">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h-1m-1 6v-1M4 12H3m17 0h-1m-1-6l.707-.707M6.343 17.657l-.707.707M17.657 6.343l.707-.707M6.343 6.343l-.707-.707M12 20a8 8 0 100-16 8 8 0 000 16z"/></svg>
+        </button>
+    </div>
+    
+    <div id="qr-modal" class="modal-backdrop">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold mb-4">QRコードをスキャン</h3>
+            <div id="qr-reader" class="w-full"></div>
+            <p id="qr-message" class="mt-4 h-6 text-red-500 font-bold"></p>
+            <button onclick="stopScanner()" class="mt-4 w-full bg-gray-200 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-300 transition-colors">キャンセル</button>
+        </div>
+    </div>
+    
+    <div id="complete-modal" class="modal-backdrop">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold text-amber-500 mb-4">🎉 コンプリート！ 🎉</h3>
+            <p class="mb-6">すべてのスタンプを集めました！<br>この西小まつりでの「ちいむわあく」はバッチリ！つぎのなぞときができが　できるかな？</p>
+            
+            <!-- ★変更点: URLを正しいものに修正しました -->
+            <button onclick="window.open('https://r7nanairo-nishisho-fes.on.drv.tw/r7nishishofes/nazotoki.html', '_blank')" class="w-full bg-amber-500 text-white py-3 px-4 rounded-lg hover:bg-amber-600 transition-colors mb-3 text-lg font-bold">たっせいしたチームはこちら</button>
+            <button onclick="closeModal('complete-modal'); resetRally();" class="w-full bg-sky-600 text-white py-2 px-4 rounded-lg hover:bg-sky-700 transition-colors">もう一度挑戦する</button>
+        </div>
+    </div>
+
+    <script>
+        const spots = [
+            { id: "hotakanishisho-spot-1", name: "代表<br>ジェスチャー<br>だいさくせん", emoji: "ろ", color: "#ef4444", stamped: false },
+            { id: "hotakanishisho-spot-2", name: "生活<br>なふだをそろえろ！<br>しんけいすいじゃく", emoji: "く", color: "#f97316", stamped: false },
+            { id: "hotakanishisho-spot-3", name: "図書<br>ブックワード<br>チェーン", emoji: "む", color: "#eab308", stamped: false },
+            { id: "hotakanishisho-spot-4", name: "放送<br>はやくちことば<br>さいそくおう", emoji: "ち", color: "#84cc16", stamped: false },
+            { id: "hotakanishisho-spot-5", name: "環リサ<br>アルミ缶<br>タワー", emoji: "な", color: "#22c55e", stamped: false },
+            { id: "hotakanishisho-spot-6", name: "体育<br>トップ<br>マスター", emoji: "い", color: "#14b8a6", stamped: false },
+            { id: "hotakanishisho-spot-7", name: "給食<br>はし<br>めいじん", emoji: "あ", color: "#3b82f6", stamped: false },
+            { id: "hotakanishisho-spot-8", name: "保健<br>けんこう<br>カルタ", emoji: "わ", color: "#8b5cf6", stamped: false },
+            { id: "hotakanishisho-spot-9", name: "清掃<br>バケツムツム", emoji: "な", color: "#d946ef", stamped: false },
+            { id: "hotakanishisho-spot-10", name: "栽培<br>たねさがし<br>クイズ", emoji: "い", color: "#f43f5e", stamped: false },
+        ];
+
+        const stampRowTop = document.getElementById('stamp-row-top');
+        const stampRowBottom = document.getElementById('stamp-row-bottom');
+        const stampCountEl = document.getElementById('stamp-count');
+        const totalStampsEl = document.getElementById('total-stamps');
+        const qrMessageEl = document.getElementById('qr-message');
+
+        let html5QrCode = null;
+        let completionModalShown = false;
+
+        function renderStampCard() {
+            stampRowTop.innerHTML = '';
+            stampRowBottom.innerHTML = '';
+            let stampedCount = 0;
+
+            spots.forEach((spot, index) => {
+                const isStamped = spot.stamped;
+                if (isStamped) stampedCount++;
+                const item = document.createElement('div');
+                item.className = `flex flex-col items-center justify-center p-2 border-2 border-dashed rounded-lg stamp-item ${isStamped ? 'stamped' : 'border-gray-300'}`;
+                
+                const iconColor = isStamped ? spot.color : ''; 
+                item.innerHTML = `
+                    <div class="stamp-icon" style="color: ${iconColor};">${isStamped ? spot.emoji : '❓'}</div>
+                    <p class="text-center text-sm mt-2 flex items-center justify-center ${isStamped ? 'font-bold' : 'text-gray-400'}" style="height: 2.5rem;">
+                        ${spot.name}
+                    </p>
+                `;
+                if (index < 4) {
+                    stampRowTop.appendChild(item);
+                } else {
+                    stampRowBottom.appendChild(item);
+                }
+            });
+
+            stampCountEl.textContent = stampedCount;
+            totalStampsEl.textContent = spots.length;
+            
+            if (stampedCount > 0 && stampedCount === spots.length && !completionModalShown) {
+                setTimeout(() => {
+                    openModal('complete-modal');
+                    completionModalShown = true; 
+                    saveData();
+                }, 500);
+            }
+        }
+
+        function openModal(modalId) { document.getElementById(modalId).classList.add('visible'); }
+        function closeModal(modalId) { document.getElementById(modalId).classList.remove('visible'); }
+
+        function startScanner() {
+            qrMessageEl.textContent = '';
+            openModal('qr-modal');
+
+            if (!html5QrCode) html5QrCode = new Html5Qrcode("qr-reader");
+            
+            const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+            html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess, (e) => {})
+              .catch(err => qrMessageEl.textContent = "カメラの起動に失敗しました");
+        }
+        
+        async function stopScanner() {
+             if (html5QrCode && html5QrCode.isScanning) {
+                try { await html5QrCode.stop(); } catch (err) { console.error("Scanner stop failed", err); }
+            }
+            closeModal('qr-modal');
+        }
+
+        function onScanSuccess(decodedText) {
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().then(ignore => {
+                    closeModal('qr-modal');
+                    processStamp(decodedText);
+                }).catch(err => {
+                    console.error("QR Scanner stop failed.", err);
+                    closeModal('qr-modal');
+                });
+            }
+        }
+
+        function processStamp(decodedText) {
+            const spot = spots.find(s => s.id === decodedText);
+
+            if (spot) {
+                if (spot.stamped) {
+                    alert(`${spot.name.replace(/<br>/g, ' ')}のスタンプは既に取得済みです。`);
+                } else {
+                    spot.stamped = true;
+                    saveData();
+                    renderStampCard();
+                    alert(`「${spot.name.replace(/<br>/g, ' ')}」のスタンプをゲットしました！ 🎉`);
+                }
+            } else {
+                alert("このラリーでは使われていないQRコードです。");
+            }
+        }
+        
+        function resetRally() {
+            spots.forEach(spot => spot.stamped = false);
+            completionModalShown = false;
+            saveData();
+            renderStampCard();
+        }
+
+        function saveData() {
+            const dataToSave = {
+                spots: spots,
+                completionModalShown: completionModalShown
+            };
+            localStorage.setItem('myQrStampRallyDataV6', JSON.stringify(dataToSave)); 
+        }
+
+        function loadData() {
+            const savedData = localStorage.getItem('myQrStampRallyDataV6');
+            if (savedData) {
+                const loadedData = JSON.parse(savedData);
+                if (loadedData.spots && Array.isArray(loadedData.spots) && loadedData.spots.length === spots.length) {
+                    spots.forEach((spot, index) => {
+                        spot.stamped = loadedData.spots[index].stamped;
+                    });
+                }
+                completionModalShown = loadedData.completionModalShown || false;
+            }
+        }
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            loadData();
+            renderStampCard();
+        });
+    </script>
+</body>
+</html>
